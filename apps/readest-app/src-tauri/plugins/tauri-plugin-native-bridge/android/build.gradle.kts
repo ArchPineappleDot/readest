@@ -75,6 +75,8 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.browser:browser:1.8.0")
     implementation("androidx.webkit:webkit:1.14.0")
+    // 折叠屏折痕（华为 Mate X5 等）。window-java 提供不依赖协程的回调。
+    implementation("androidx.window:window-java:1.3.0")
     implementation("com.google.android.material:material:1.7.0")
     // EncryptedSharedPreferences (sync passphrase keychain backing).
     // Stays on the 1.1.0-alpha line because the stable 1.0.x release

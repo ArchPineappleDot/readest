@@ -31,6 +31,22 @@ export const getDuoPose = (isIPhoneDuo: boolean, width: number, height: number):
 };
 
 /**
+ * 安卓书本式折叠屏（华为 Mate X5）的姿势。折痕竖直时走双页（沿用 inner-landscape
+ * 的版心），折痕水平时保持单栏。没有折痕、或短边还不到内屏尺寸（外屏、分屏）时为 off。
+ * iPhone Duo 不走这里。
+ */
+export const getHingePose = (
+  fold: DuoFoldState | null | undefined,
+  width: number,
+  height: number,
+): DuoPose => {
+  const region = fold?.region;
+  if (!region || region.width <= 0 || region.height <= 0) return 'off';
+  if (Math.min(width, height) < INNER_DISPLAY_MIN_SHORT_SIDE) return 'off';
+  return region.height > region.width ? 'inner-landscape' : 'inner-portrait';
+};
+
+/**
  * Width (px) the spine gutter keeps clear of the hinge: the folding region,
  * vertical in the book pose. It is reported flat too (inactive), so the page
  * is laid out the same flat and part way folded. 0 when none is reported.

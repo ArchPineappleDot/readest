@@ -2,11 +2,15 @@ import { useEffect, useState } from 'react';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useThemeStore } from '@/store/themeStore';
 import { ViewSettings } from '@/types/book';
-import { DuoPose, getDuoPose, getRendererLayout, RendererLayout } from '@/utils/duo';
+import { DuoPose, getDuoPose, getHingePose, getRendererLayout, RendererLayout } from '@/utils/duo';
 import { getReadingScreenInsets, getRecordedScreenInsets } from '@/utils/insets';
 
-const readPose = (isIPhoneDuo: boolean): DuoPose =>
-  getDuoPose(isIPhoneDuo, window.innerWidth, window.innerHeight);
+/** iPhone Duo 按窗口尺寸；安卓折叠屏按折痕方向。两者都没有时为 off。 */
+const readPose = (): DuoPose => {
+  const { isIPhoneDuo, duoFold } = useThemeStore.getState();
+  if (isIPhoneDuo) return getDuoPose(true, window.innerWidth, window.innerHeight);
+  return getHingePose(duoFold, window.innerWidth, window.innerHeight);
+};
 
 /**
  * The width the page lays out in: the viewport inside the side insets the
@@ -34,25 +38,26 @@ const readPageWidth = () => {
  * imperative callers. Off the Duo it is the reader's own settings.
  */
 export const getCurrentRendererLayout = (viewSettings: ViewSettings): RendererLayout => {
-  const { isIPhoneDuo, duoFold } = useThemeStore.getState();
-  return getRendererLayout(viewSettings, readPose(isIPhoneDuo), readPageWidth(), duoFold);
+  const { duoFold } = useThemeStore.getState();
+  return getRendererLayout(viewSettings, readPose(), readPageWidth(), duoFold);
 };
 
 /**
- * The current iPhone Duo pose, kept up to date as the device folds, unfolds
- * or turns. Always `off` on other devices, which never subscribe to resize.
+ * 当前折叠姿势。iPhone Duo 随折合、旋转更新；安卓在有折痕时同样更新。
+ * 普通手机没有折痕，保持 off，不订阅 resize。
  */
 export const useDuoPose = (): DuoPose => {
   const isIPhoneDuo = useThemeStore((s) => s.isIPhoneDuo);
-  const [pose, setPose] = useState<DuoPose>(() => readPose(isIPhoneDuo));
+  const duoFold = useThemeStore((s) => s.duoFold);
+  const [pose, setPose] = useState<DuoPose>(() => readPose());
 
   useEffect(() => {
-    setPose(readPose(isIPhoneDuo));
-    if (!isIPhoneDuo) return;
-    const handleResize = () => setPose(readPose(true));
+    setPose(readPose());
+    if (!isIPhoneDuo && !duoFold?.region) return;
+    const handleResize = () => setPose(readPose());
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, [isIPhoneDuo]);
+  }, [isIPhoneDuo, duoFold]);
 
   return pose;
 };

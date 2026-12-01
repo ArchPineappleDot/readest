@@ -3,7 +3,7 @@ import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
-  appService: { hasSafeAreaInset: true, isIOSApp: true },
+  appService: { hasSafeAreaInset: true, isIOSApp: true, isAndroidApp: false },
   getInsets: vi.fn(),
   updateInsets: vi.fn(),
   updateCornerRadius: vi.fn(),
@@ -55,6 +55,7 @@ afterEach(() => {
   h.setDuoFold.mockClear();
   h.foldListener = null;
   h.storeIsIPhoneDuo = false;
+  h.appService = { hasSafeAreaInset: true, isIOSApp: true, isAndroidApp: false };
 });
 
 const zero = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -101,6 +102,19 @@ describe('useSafeAreaInsets iPhone Duo fold', () => {
     cleanup();
 
     h.getInsets.mockResolvedValue({ ...zero, fold });
+    renderHook(() => useSafeAreaInsets());
+    await waitFor(() => expect(h.setDuoFold).toHaveBeenLastCalledWith(null));
+  });
+
+  it('records an Android hinge and clears it when the cover has no region', async () => {
+    h.appService = { hasSafeAreaInset: true, isAndroidApp: true, isIOSApp: false };
+    h.getInsets.mockResolvedValue({ ...zero, fold });
+    renderHook(() => useSafeAreaInsets());
+    await waitFor(() => expect(h.setDuoFold).toHaveBeenLastCalledWith(fold));
+    expect(h.setIsIPhoneDuo).toHaveBeenLastCalledWith(false);
+    cleanup();
+
+    h.getInsets.mockResolvedValue(zero);
     renderHook(() => useSafeAreaInsets());
     await waitFor(() => expect(h.setDuoFold).toHaveBeenLastCalledWith(null));
   });

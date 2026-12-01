@@ -63,11 +63,16 @@ export const useSafeAreaInsets = () => {
           if (response.isIPhoneDuo) {
             if (response.statusBarHidden) recordStatusBarHiddenInsets(insets);
             else recordStatusBarShownInsets(insets);
+            setDuoFold(response.fold ?? null);
+          } else if (appService.isAndroidApp) {
+            // 安卓只在真有折痕时进入双页。外屏没有 region，回到单页。
+            setDuoFold(response.fold?.region ? response.fold : null);
+          } else {
+            setDuoFold(null);
           }
           updateInsets(insets);
           updateScreenCornerRadius(Math.round(response.bottomCornerRadius ?? 0));
           setIsIPhoneDuo(!!response.isIPhoneDuo);
-          setDuoFold(response.isIPhoneDuo ? (response.fold ?? null) : null);
         }
       });
     } else if (hasCustomProperties) {
@@ -123,22 +128,23 @@ export const useSafeAreaInsets = () => {
     // strip to another edge without an orientation event (#6307). Only the Duo
     // refetches on resize, so no other device changes.
     const handleResize = () => {
-      if (useThemeStore.getState().isIPhoneDuo) onUpdateInsets();
+      const { isIPhoneDuo, duoFold } = useThemeStore.getState();
+      if (isIPhoneDuo || duoFold?.region) onUpdateInsets();
     };
     window.addEventListener('resize', handleResize);
 
-    // Folding the inner display part way moves the folding region without a
-    // resize; the native hinge observer reports it (iPhone Duo only). UIKit
-    // can mark the region active after the hinge update, so read it twice.
+    // 折合不一定带来 resize（半折只移动折痕）。iPhone Duo 和安卓折叠屏都听这条事件。
+    // UIKit 可能在事件之后才标 region 为 active，所以再读一次。
     let foldRefetch: ReturnType<typeof setTimeout> | undefined;
     const handleFoldChange = () => {
       onUpdateInsets();
       clearTimeout(foldRefetch);
       foldRefetch = setTimeout(onUpdateInsets, 300);
     };
-    const foldListener = appService?.isIOSApp
-      ? addPluginListener('native-bridge', 'duo-fold-changed', handleFoldChange).catch(() => null)
-      : undefined;
+    const foldListener =
+      appService?.isIOSApp || appService?.isAndroidApp
+        ? addPluginListener('native-bridge', 'duo-fold-changed', handleFoldChange).catch(() => null)
+        : undefined;
 
     return () => {
       if (window.screen?.orientation) {

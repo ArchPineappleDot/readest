@@ -8,6 +8,7 @@ import {
   getDuoColumnLayout,
   getDuoPose,
   getDuoSpineGutter,
+  getHingePose,
   getRendererLayout,
   isRendererSpread,
 } from '@/utils/duo';
@@ -55,6 +56,34 @@ describe('getDuoPose', () => {
   it('treats half of the inner display in Split View like the cover display', () => {
     expect(getDuoPose(true, 475, 669)).toBe('cover');
     expect(getDuoPose(true, 669, 475)).toBe('cover');
+  });
+});
+
+describe('getHingePose', () => {
+  // Mate X5 内屏 CSS 约 836×938，折痕竖直；外屏短边约 406。
+  const verticalHinge = {
+    status: 'open' as const,
+    regionActive: false,
+    region: { x: 406, y: 0, width: 24, height: 938 },
+  };
+  const horizontalHinge = {
+    status: 'open' as const,
+    regionActive: false,
+    region: { x: 0, y: 457, width: 938, height: 24 },
+  };
+
+  it('lays a vertical hinge out as two pages on the inner display', () => {
+    expect(getHingePose(verticalHinge, 836, 938)).toBe('inner-landscape');
+  });
+
+  it('keeps a horizontal hinge as one column', () => {
+    expect(getHingePose(horizontalHinge, 938, 836)).toBe('inner-portrait');
+  });
+
+  it('stays off on the cover display and when no hinge is reported', () => {
+    expect(getHingePose(verticalHinge, 406, 941)).toBe('off');
+    expect(getHingePose(null, 836, 938)).toBe('off');
+    expect(getHingePose({ status: 'closed' }, 836, 938)).toBe('off');
   });
 });
 

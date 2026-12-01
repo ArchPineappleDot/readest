@@ -17,7 +17,17 @@
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
+    <!-- 折叠屏（华为 Mate X5 内屏约 1:1、外屏约 19.5:9）不要被放进居中的手机兼容窗口。 -->
+    <supports-screens
+        android:anyDensity="true"
+        android:largeScreens="true"
+        android:normalScreens="true"
+        android:resizeable="true"
+        android:smallScreens="true"
+        android:xlargeScreens="true" />
+
     <application
+        android:resizeableActivity="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:largeHeap="true"
@@ -53,13 +63,25 @@
         <meta-data android:name="io.sentry.environment" android:value="production" />
         <meta-data android:name="io.sentry.ndk.enable" android:value="false" />
 
+        <!-- 外屏最长边约 2.32，内屏接近 1。声明宽高比和尺寸变化，折合时不重启 Activity。 -->
+        <meta-data android:name="android.max_aspect" android:value="2.4" />
+        <meta-data android:name="android.min_aspect" android:value="1.0" />
+        <meta-data android:name="android.supports_size_changes" android:value="true" />
+        <!-- 华为平行视界：阅读器自己按折痕分页，主界面占满内屏，不要拆成两栏手机宽。 -->
+        <meta-data android:name="EasyGoClient" android:value="true" />
+
         <activity
-            android:configChanges="orientation|keyboardHidden|keyboard|navigation|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:configChanges="orientation|keyboardHidden|keyboard|navigation|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale"
+            android:resizeableActivity="true"
             android:launchMode="singleTask"
             android:label="@string/main_activity_title"
             android:hardwareAccelerated="true"
             android:name=".MainActivity"
             android:exported="true">
+            <!-- 不允许系统把唯一的 Activity 嵌进平行视界分栏。 -->
+            <property
+                android:name="android.window.PROPERTY_ACTIVITY_EMBEDDING_ALLOW_SYSTEM_OVERRIDE"
+                android:value="false" />
 
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

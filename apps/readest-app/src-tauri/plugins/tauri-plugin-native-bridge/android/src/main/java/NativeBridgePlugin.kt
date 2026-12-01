@@ -320,6 +320,8 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
     private var nativePaper: NativePaperTurn? = null
     private val implementation = NativeBridge()
     private var webViewRef: WebView? = null
+    // 折叠屏折痕。外屏为 null，内屏带折痕矩形，阅读器据此双页排版。
+    private var foldableSession: FoldableSession? = null
     private val billingManager by lazy {
         BillingManager(activity)
     }
@@ -396,6 +398,8 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
             bitmap.recycle()
         }
         pageCovers.clear()
+        foldableSession?.stop()
+        foldableSession = null
         stopAmbientLightUpdatesInternal()
         inputManager?.unregisterInputDeviceListener(gamepadInputListener)
         inputManager = null
@@ -452,6 +456,11 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
         inputManager?.registerInputDeviceListener(gamepadInputListener, null)
         activity.application.registerActivityLifecycleCallbacks(lifecycleCallbacks)
         handleIntent(activity.intent)
+        foldableSession = FoldableSession(activity) { snapshot ->
+            val payload = JSObject()
+            payload.put("status", snapshot?.status ?: "closed")
+            emitOrQueue("duo-fold-changed", payload)
+        }.also { it.start() }
         pendingFilePickerData?.let { data ->
             pendingFilePickerData = null
             emitFilePickerResult(data)
@@ -1133,6 +1142,7 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
                 ret.put("bottom", 0)
                 ret.put("left", 0)
             }
+            putFold(ret)
         } catch (e: Exception) {
             ret.put("error", e.message)
             ret.put("top", 0)
@@ -1141,6 +1151,23 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
             ret.put("left", 0)
         }
         invoke.resolve(ret)
+    }
+
+    /** 内屏折痕。不设置 isIPhoneDuo，避免套用 iPhone 的状态栏边距。 */
+    private fun putFold(ret: JSObject) {
+        val fold = foldableSession?.current() ?: return
+        val foldJson = JSObject()
+        foldJson.put("status", fold.status)
+        foldJson.put("regionActive", fold.regionActive)
+        fold.region?.let { region ->
+            val rect = JSObject()
+            rect.put("x", region.x)
+            rect.put("y", region.y)
+            rect.put("width", region.width)
+            rect.put("height", region.height)
+            foldJson.put("region", rect)
+        }
+        ret.put("fold", foldJson)
     }
 
     @Command
