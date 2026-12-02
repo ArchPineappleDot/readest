@@ -103,7 +103,7 @@ describe('useDragDropImport skipped-file toast', () => {
     const spy = vi.spyOn(eventDispatcher, 'dispatch');
     renderHook(() => useDragDropImport());
     // .doc stays unsupported; .docx converts to EPUB on import and is accepted.
-    await dropTauriPaths(['C:\\Library\\a.epub', 'C:\\Library\\b.exe', 'C:\\Library\\c.doc']);
+    await dropTauriPaths(['C:\\Library\\a.epub', 'C:\\Library\\b.exe', 'C:\\Library\\c.xls']);
 
     await waitFor(() =>
       expect(spy).toHaveBeenCalledWith(
@@ -120,7 +120,7 @@ describe('useDragDropImport skipped-file toast', () => {
       skipped: string[];
     };
     expect(importPayload.files).toEqual([{ file: undefined, path: 'C:\\Library\\a.epub' }]);
-    expect(importPayload.skipped).toEqual(['b.exe', 'c.doc']);
+    expect(importPayload.skipped).toEqual(['b.exe', 'c.xls']);
   });
 
   it('names the skipped file of a folder drop once the folder has imported (#6991)', async () => {
