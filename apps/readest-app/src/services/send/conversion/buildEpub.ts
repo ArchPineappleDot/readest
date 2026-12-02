@@ -116,7 +116,11 @@ export async function buildEpub(
 </ncx>`;
   await zipWriter.add('toc.ncx', new TextReader(tocNcx), zipWriteOptions);
 
-  await zipWriter.add('style.css', new TextReader(CSS), zipWriteOptions);
+  await zipWriter.add(
+    'style.css',
+    new TextReader(metadata.extraCss ? `${CSS}${metadata.extraCss}` : CSS),
+    zipWriteOptions,
+  );
 
   // Inline images: keep relative to OEBPS/ so `<img src="images/abc.png">`
   // inside a chapter resolves correctly.

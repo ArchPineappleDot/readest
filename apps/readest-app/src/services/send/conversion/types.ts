@@ -2,6 +2,10 @@
 export type ConvertibleMime =
   | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' // .docx
   | 'application/msword' // .doc（Word 97–2003）
+  | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' // .xlsx
+  | 'application/vnd.ms-excel' // .xls（Excel 97–2003）
+  | 'application/vnd.openxmlformats-officedocument.presentationml.presentation' // .pptx
+  | 'application/vnd.ms-powerpoint' // .ppt（PowerPoint 97–2003）
   | 'application/rtf'
   | 'text/rtf'
   | 'text/html'
@@ -41,6 +45,9 @@ export interface EpubBuildMetadata {
    *  uses these instead of a single chapter-level navPoint — the EPUB
    *  reader's sidebar then shows the article's section structure. */
   toc?: TocEntry[];
+  /** 追加到 `style.css` 的样式（表格、幻灯片）。不传时样式表和以前完全一样，
+   *  已转换过的文档重新转换后哈希不变。 */
+  extraCss?: string;
 }
 
 /** One entry in the EPUB's nested TOC — a single `<h1>`–`<h6>` from the

@@ -11,9 +11,7 @@ import { listFormater } from '@/utils/book';
 import { decodeFileUrlPath, shouldOpenTransient } from '@/helpers/openWith';
 import { resolveTauriFileName } from '@/hooks/useFileSelector';
 import { useTranslation } from '@/hooks/useTranslation';
-
-// 这些文档要先转换成 EPUB 存进书库，无法“临时打开”。
-const CONVERTED_DOCUMENT_RE = /\.(docx|doc|rtf)$/i;
+import { CONVERTED_DOCUMENT_RE } from '@/services/constants';
 
 /**
  * Handle "Open with Readest" file imports. Consumes the `app-incoming-url`
@@ -204,7 +202,7 @@ export function useOpenWithBooks() {
           await openTransient(filePaths);
           return;
         }
-        // Word/RTF 只能转换后导入，改走下面的导入流程。
+        // Word / Excel / PowerPoint / RTF 只能转换后导入，改走下面的导入流程。
       }
 
       if (appService?.hasWindow && settings.openBookInNewWindow) {

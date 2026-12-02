@@ -32,6 +32,7 @@ object IncomingFiles {
     val SUPPORTED_EXTS = setOf(
         "epub", "mobi", "azw", "azw3", "fb2", "zip", "cbz", "pdf", "txt", "md",
         "html", "htm", "mhtml", "mht", "rbooks", "docx", "doc", "rtf",
+        "xlsx", "xls", "pptx", "ppt",
     )
 
     private val EXT_ALIASES = mapOf(
@@ -53,6 +54,10 @@ object IncomingFiles {
         "application/msword" to "doc",
         "application/rtf" to "rtf",
         "text/rtf" to "rtf",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" to "xlsx",
+        "application/vnd.ms-excel" to "xls",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation" to "pptx",
+        "application/vnd.ms-powerpoint" to "ppt",
         "application/x-mobipocket-ebook" to "mobi",
         "application/vnd.amazon.ebook" to "azw",
         "application/vnd.amazon.mobi8-ebook" to "azw3",
@@ -83,13 +88,17 @@ object IncomingFiles {
                 bytes.indices.all { head[offset + it] == bytes[it].toByte() }
 
         if (startsWith(0x25, 0x50, 0x44, 0x46)) return "pdf" // %PDF
-        if (startsWith(0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1)) return "doc" // OLE2
+        if (startsWith(0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1)) return oleExtension(head)
         if (startsWith(0x7B, 0x5C, 0x72, 0x74, 0x66)) return "rtf" // {\rtf
         if (startsWith(0x50, 0x4B, 0x03, 0x04)) {
             val text = String(head, Charsets.ISO_8859_1)
             return when {
                 text.startsWith("mimetypeapplication/epub+zip", 30) -> "epub"
                 text.contains("word/document.xml") || text.contains("word/_rels") -> "docx"
+                text.contains("xl/workbook.xml") || text.contains("xl/worksheets/") ||
+                    text.contains("xl/_rels") -> "xlsx"
+                text.contains("ppt/presentation.xml") || text.contains("ppt/slides/") ||
+                    text.contains("ppt/_rels") -> "pptx"
                 else -> "zip"
             }
         }
@@ -103,6 +112,45 @@ object IncomingFiles {
                 trimmed.startsWith("<html", ignoreCase = true) -> "html"
             else -> "txt"
         }
+    }
+
+    /**
+     * .doc、.xls、.ppt 都是 OLE 容器，区别只在目录里的流名：WordDocument、Workbook、
+     * PowerPoint Document。流名以 UTF-16LE 存放；认不出时按 .doc 处理。
+     */
+    private fun oleExtension(head: ByteArray): String {
+        val names = String(head, Charsets.UTF_16LE)
+        return when {
+            names.contains("PowerPoint Document") -> "ppt"
+            names.contains("Workbook") -> "xls"
+            else -> "doc"
+        }
+    }
+
+    /**
+     * 读出 OLE 文件头和第一个目录扇区。目录常常不在文件开头的 64 KB 里（大文件里它
+     * 在流数据之后），所以按文件头记录的位置去读，再拼成 sniffExtension 能用的字节。
+     */
+    fun oleSniffBytes(file: File): ByteArray? = try {
+        java.io.RandomAccessFile(file, "r").use { raf ->
+            if (raf.length() < 512) return null
+            val header = ByteArray(512)
+            raf.readFully(header)
+            val buffer = java.nio.ByteBuffer.wrap(header).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            val sectorShift = buffer.getShort(0x1E).toInt()
+            if (sectorShift < 7 || sectorShift > 16) return null
+            val sectorSize = 1L shl sectorShift
+            val offset = ((buffer.getInt(0x30).toLong() and 0xFFFFFFFFL) + 1) * sectorSize
+            if (offset <= 0 || offset >= raf.length()) return null
+            // 目录是 128 字节一项；读开头的几个扇区，足够覆盖常见的几十个流
+            val directory = ByteArray(minOf(sectorSize * 4, raf.length() - offset).toInt())
+            raf.seek(offset)
+            raf.readFully(directory)
+            header + directory
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "OLE directory read failed: ${e.message}")
+        null
     }
 
     /** 文件头像文本（没有 NUL，且能按 UTF-8 解码）时返回文本。 */
@@ -176,7 +224,7 @@ object IncomingFiles {
             ?: throw IllegalStateException("no input stream for $uri")
         input.use { src -> tmp.outputStream().use { dst -> src.copyTo(dst, 256 * 1024) } }
 
-        val head = ByteArray(minOf(SNIFF_BYTES.toLong(), tmp.length()).toInt())
+        var head = ByteArray(minOf(SNIFF_BYTES.toLong(), tmp.length()).toInt())
         tmp.inputStream().use { stream ->
             var read = 0
             while (read < head.size) {
@@ -184,6 +232,10 @@ object IncomingFiles {
                 if (n < 0) break
                 read += n
             }
+        }
+        // OLE 文件靠目录里的流名区分 doc / xls / ppt，目录不一定在开头
+        if (sniffExtension(head) == "doc") {
+            oleSniffBytes(tmp)?.let { head = it }
         }
 
         val name = resolveFileName(

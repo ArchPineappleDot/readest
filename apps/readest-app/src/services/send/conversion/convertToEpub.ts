@@ -13,6 +13,7 @@ import { generateCoverSvg } from './coverGenerator';
 import { fetchAuthorImage, fetchBestFavicon } from './faviconFetcher';
 import { findSiteRule, META_FALLBACK, type SiteRule } from './siteRules';
 import { extractHeadings } from './toc';
+import type { OfficeBook } from '@/utils/officeBook';
 import { ConversionError } from './types';
 import type { ConvertibleMime, ConvertedBook, EpubChapter, EpubImage, TocEntry } from './types';
 
@@ -20,6 +21,10 @@ import type { ConvertibleMime, ConvertedBook, EpubChapter, EpubImage, TocEntry }
 export type ConvertInput =
   | { kind: 'docx'; bytes: ArrayBuffer; fileName?: string }
   | { kind: 'doc'; bytes: ArrayBuffer; fileName?: string }
+  | { kind: 'xlsx'; bytes: ArrayBuffer; fileName?: string }
+  | { kind: 'xls'; bytes: ArrayBuffer; fileName?: string }
+  | { kind: 'pptx'; bytes: ArrayBuffer; fileName?: string }
+  | { kind: 'ppt'; bytes: ArrayBuffer; fileName?: string }
   | { kind: 'rtf'; bytes: ArrayBuffer; fileName?: string }
   | { kind: 'html'; bytes: ArrayBuffer; fileName?: string }
   | { kind: 'txt'; file: File }
@@ -32,6 +37,10 @@ export type ConvertInput =
 const MIME_TO_KIND: Record<ConvertibleMime, ConvertInput['kind']> = {
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
   'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'application/vnd.ms-powerpoint': 'ppt',
   'application/rtf': 'rtf',
   'text/rtf': 'rtf',
   'text/html': 'html',
@@ -156,6 +165,84 @@ async function htmlToBook(
     type: 'application/epub+zip',
   });
   return { file, title, author };
+}
+
+/** Excel / PowerPoint 解析很重，只在真的遇到这几种文件时才加载。 */
+async function parseOfficeDocument(
+  kind: 'xlsx' | 'xls' | 'pptx' | 'ppt',
+  bytes: Uint8Array,
+): Promise<OfficeBook> {
+  switch (kind) {
+    case 'xlsx':
+      return (await import('@/utils/spreadsheet')).xlsxToBook(bytes);
+    case 'xls':
+      return (await import('@/utils/spreadsheet')).xlsToBook(bytes);
+    case 'pptx':
+      return (await import('@/utils/presentation')).pptxToBook(bytes);
+    case 'ppt':
+      return (await import('@/utils/presentation')).pptToBook(bytes);
+  }
+}
+
+/**
+ * 表格和幻灯片的文字零碎、数字多，franc 在这种短文本上容易误判（中文表格被认成葡萄牙语）。
+ * 先看文字的书写系统：汉字、假名、谚文占字母的比例够高就直接定下来，否则再交给 franc。
+ */
+function detectOfficeLanguage(text: string): string {
+  const sample = text.slice(0, 4000);
+  const letters = (sample.match(/\p{L}/gu) ?? []).length;
+  const han = (sample.match(/[\u3400-\u9fff]/g) ?? []).length;
+  const kana = (sample.match(/[\u3040-\u30ff]/g) ?? []).length;
+  const hangul = (sample.match(/[\uac00-\ud7af]/g) ?? []).length;
+  if (letters > 0) {
+    if (kana / letters > 0.1) return 'ja';
+    if (hangul / letters > 0.3) return 'ko';
+    // 英文夹杂中文的表格也算中文，但零星几个汉字不改变语言
+    if (han >= 30 ? han / letters > 0.1 : han / letters > 0.3) return 'zh';
+  }
+  return detectLanguage(sample.slice(0, 2048)) || 'en';
+}
+
+/**
+ * 把 Excel / PowerPoint 解析出的章节组装成多章 EPUB：每个工作表或每张幻灯片一章，
+ * 目录就是章节标题；图片只有幻灯片里才有。
+ */
+async function officeToBook(office: OfficeBook, title: string): Promise<ConvertedBook> {
+  const chapters: EpubChapter[] = [];
+  for (const chapter of office.chapters) {
+    const html = sanitizeHtml(chapter.html);
+    // 只有一张图片的幻灯片没有文字，也要保留
+    if (!stripTags(html) && !/<img\b/i.test(html)) continue;
+    chapters.push({ title: chapter.title, html });
+  }
+  if (chapters.length === 0) {
+    throw new ConversionError('Document has no readable content', 'empty_input');
+  }
+  const text = chapters.map((chapter) => stripTags(chapter.html)).join(' ');
+  const language = detectOfficeLanguage(text);
+  const images: EpubImage[] = office.images.map((image) => ({
+    path: image.path,
+    mime: image.mime,
+    bytes: image.bytes.buffer.slice(
+      image.bytes.byteOffset,
+      image.bytes.byteOffset + image.bytes.byteLength,
+    ) as ArrayBuffer,
+  }));
+  const blob = await buildEpub(
+    chapters,
+    {
+      title,
+      author: '',
+      language,
+      identifier: stableIdentifier(chapters.map((chapter) => chapter.html).join('\n')),
+      extraCss: office.css,
+    },
+    images,
+  );
+  const file = new File([new Uint8Array(await blob.arrayBuffer())], `${safeFileName(title)}.epub`, {
+    type: 'application/epub+zip',
+  });
+  return { file, title, author: '' };
 }
 
 /**
@@ -641,6 +728,21 @@ export async function convertToEpub(input: ConvertInput): Promise<ConvertedBook>
         throw new ConversionError(`Could not parse .doc: ${String(err)}`, 'parse_failed');
       }
       return htmlToBook(html, baseName(input.fileName, 'Document'), '', html);
+    }
+    case 'xlsx':
+    case 'xls':
+    case 'pptx':
+    case 'ppt': {
+      if (input.bytes.byteLength === 0) {
+        throw new ConversionError(`Empty .${input.kind} file`, 'empty_input');
+      }
+      let office: OfficeBook;
+      try {
+        office = await parseOfficeDocument(input.kind, new Uint8Array(input.bytes));
+      } catch (err) {
+        throw new ConversionError(`Could not parse .${input.kind}: ${String(err)}`, 'parse_failed');
+      }
+      return officeToBook(office, baseName(input.fileName, 'Document'));
     }
     case 'html': {
       const raw = new TextDecoder('utf-8').decode(input.bytes);

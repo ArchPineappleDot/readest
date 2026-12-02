@@ -84,7 +84,25 @@ export const SUPPORTED_BOOK_EXTS = [
   'docx',
   'doc',
   'rtf',
+  // Excel / PowerPoint 同样先转成 EPUB（每个工作表 / 每张幻灯片一章）。
+  'xlsx',
+  'xls',
+  'pptx',
+  'ppt',
 ];
+
+/** 导入时要先转成 EPUB 才能阅读的文档：Word、Excel、PowerPoint、RTF。 */
+export const CONVERTED_DOCUMENT_EXTS = [
+  'docx',
+  'doc',
+  'rtf',
+  'xlsx',
+  'xls',
+  'pptx',
+  'ppt',
+] as const;
+export type ConvertedDocumentExt = (typeof CONVERTED_DOCUMENT_EXTS)[number];
+export const CONVERTED_DOCUMENT_RE = new RegExp(`\\.(${CONVERTED_DOCUMENT_EXTS.join('|')})$`, 'i');
 export const BOOK_ACCEPT_FORMATS = SUPPORTED_BOOK_EXTS.map((ext) => `.${ext}`).join(', ');
 export const BOOK_UNGROUPED_NAME = '';
 export const BOOK_UNGROUPED_ID = '';

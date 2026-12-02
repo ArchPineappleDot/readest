@@ -84,9 +84,16 @@ export async function convertToEpubWithWorker(
   }
 }
 
-const CONVERTIBLE_EXT: Record<string, 'docx' | 'doc' | 'rtf' | 'html' | 'txt'> = {
+const CONVERTIBLE_EXT: Record<
+  string,
+  'docx' | 'doc' | 'xlsx' | 'xls' | 'pptx' | 'ppt' | 'rtf' | 'html' | 'txt'
+> = {
   docx: 'docx',
   doc: 'doc',
+  xlsx: 'xlsx',
+  xls: 'xls',
+  pptx: 'pptx',
+  ppt: 'ppt',
   rtf: 'rtf',
   html: 'html',
   htm: 'html',

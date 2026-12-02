@@ -34,9 +34,22 @@ class IncomingFilesTest {
         assertEquals("epub", IncomingFiles.sniffExtension(epub))
         val docx = ascii("PK\u0003\u0004" + "\u0000".repeat(26) + "[Content_Types].xml...word/document.xml")
         assertEquals("docx", IncomingFiles.sniffExtension(docx))
+        val xlsx = ascii("PK\u0003\u0004" + "\u0000".repeat(26) + "[Content_Types].xml...xl/workbook.xml")
+        assertEquals("xlsx", IncomingFiles.sniffExtension(xlsx))
+        val pptx = ascii("PK\u0003\u0004" + "\u0000".repeat(26) + "[Content_Types].xml...ppt/presentation.xml")
+        assertEquals("pptx", IncomingFiles.sniffExtension(pptx))
         assertEquals("zip", IncomingFiles.sniffExtension(ascii("PK\u0003\u0004" + "\u0000".repeat(40))))
         assertEquals("txt", IncomingFiles.sniffExtension("# 标题\n正文".toByteArray()))
         assertNull(IncomingFiles.sniffExtension(bytes(0x89, 0x50, 0x4E, 0x47, 0, 0)))
+    }
+
+    @Test fun tellsOleDocumentsApartByTheirStreamNames() {
+        val signature = bytes(0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1)
+        fun ole(streamName: String) = signature + ByteArray(504) + streamName.toByteArray(Charsets.UTF_16LE)
+        assertEquals("ppt", IncomingFiles.sniffExtension(ole("PowerPoint Document")))
+        assertEquals("xls", IncomingFiles.sniffExtension(ole("Workbook")))
+        assertEquals("doc", IncomingFiles.sniffExtension(ole("WordDocument")))
+        assertEquals("doc", IncomingFiles.sniffExtension(signature + ByteArray(100)))
     }
 
     @Test fun keepsAMultibyteCharacterCutAtTheSniffBoundary() {
@@ -47,6 +60,21 @@ class IncomingFilesTest {
     @Test fun keepsASupportedDisplayName() {
         val name = IncomingFiles.resolveFileName("周报.docx", "1234", "application/octet-stream", ByteArray(0))
         assertEquals("周报.docx", name)
+    }
+
+    @Test fun keepsOfficeSpreadsheetAndPresentationNames() {
+        for (name in listOf("报表.xlsx", "报表.xls", "汇报.pptx", "汇报.ppt")) {
+            assertEquals(name, IncomingFiles.resolveFileName(name, "1", "application/octet-stream", ByteArray(0)))
+        }
+    }
+
+    @Test fun addsAnOfficeExtensionFromTheMimeTypeWhenTheNameHasNone() {
+        val xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        val pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        assertEquals("报表.xlsx", IncomingFiles.resolveFileName("报表", null, xlsx, ByteArray(0)))
+        assertEquals("汇报.pptx", IncomingFiles.resolveFileName("汇报", null, pptx, ByteArray(0)))
+        assertEquals("报表.xls", IncomingFiles.resolveFileName("报表", null, "application/vnd.ms-excel", ByteArray(0)))
+        assertEquals("汇报.ppt", IncomingFiles.resolveFileName("汇报", null, "application/vnd.ms-powerpoint", ByteArray(0)))
     }
 
     @Test fun rewritesMarkdownAliasesToMd() {

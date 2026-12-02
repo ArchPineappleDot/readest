@@ -109,6 +109,10 @@
                 <data android:mimeType="application/msword" />
                 <data android:mimeType="application/rtf" />
                 <data android:mimeType="text/rtf" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+                <data android:mimeType="application/vnd.ms-powerpoint" />
                 <!-- 微信等应用对认不出的扩展名（如 .md）常给 octet-stream；
                      NativeBridgePlugin 拷贝时会按文件头补上真实格式。 -->
                 <data android:mimeType="application/octet-stream" />
@@ -155,6 +159,14 @@
                 <data android:pathSuffix=".doc" />
                 <data android:pathPattern=".*\\.rtf" />
                 <data android:pathSuffix=".rtf" />
+                <data android:pathPattern=".*\\.xlsx" />
+                <data android:pathSuffix=".xlsx" />
+                <data android:pathPattern=".*\\.xls" />
+                <data android:pathSuffix=".xls" />
+                <data android:pathPattern=".*\\.pptx" />
+                <data android:pathSuffix=".pptx" />
+                <data android:pathPattern=".*\\.ppt" />
+                <data android:pathSuffix=".ppt" />
                 <data android:pathPattern=".*\\.rbooks" />
                 <data android:pathSuffix=".rbooks" />
             </intent-filter>

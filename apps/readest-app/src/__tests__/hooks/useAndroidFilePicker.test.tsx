@@ -144,9 +144,9 @@ describe('useAndroidPickedBooks with a mixed selection', () => {
   test('hands over the books and the names of the files it dropped', async () => {
     const onPickedBooks = vi.fn();
     const dispatchSpy = vi.spyOn(eventDispatcher, 'dispatch').mockResolvedValue();
-    // .xls 不支持；.docx/.doc 会在导入时转成 EPUB，属于可接受的格式。
+    // .numbers 不支持；Word、Excel、PowerPoint 文档会在导入时转成 EPUB，属于可接受的格式。
     basenameMock.mockImplementation(async (path: string) =>
-      path.endsWith('/1') ? 'novel.epub' : 'budget.xls',
+      path.endsWith('/1') ? 'novel.epub' : 'budget.numbers',
     );
     renderHook(() => useAndroidPickedBooks(makeAppService(true), onPickedBooks));
 
@@ -157,7 +157,7 @@ describe('useAndroidPickedBooks with a mixed selection', () => {
     expect(onPickedBooks.mock.calls[0]![0]).toEqual([
       expect.objectContaining({ name: 'novel.epub' }),
     ]);
-    expect(onPickedBooks.mock.calls[0]![1]).toEqual(['budget.xls']);
+    expect(onPickedBooks.mock.calls[0]![1]).toEqual(['budget.numbers']);
     expect(dispatchSpy).not.toHaveBeenCalled();
     dispatchSpy.mockRestore();
   });

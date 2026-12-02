@@ -197,9 +197,9 @@ describe('useFileSelector book selection with a duplicate-download marker', () =
 
   test('reports the files it dropped instead of returning an empty selection silently', async () => {
     const dispatchSpy = vi.spyOn(eventDispatcher, 'dispatch').mockResolvedValue();
-    // .xls 不支持；.docx/.doc 会在导入时转成 EPUB，
+    // .numbers 不支持；Word、Excel、PowerPoint 文档会在导入时转成 EPUB，
     // 因此属于可接受的书籍扩展名。
-    basenameMock.mockResolvedValueOnce('budget.xls');
+    basenameMock.mockResolvedValueOnce('budget.numbers');
     const { appService } = makeAppService('android', [
       'content://com.android.providers.downloads/document/7',
     ]);
@@ -208,7 +208,7 @@ describe('useFileSelector book selection with a duplicate-download marker', () =
     const result = await select({ type: 'books', multiple: true });
 
     expect(result.files).toHaveLength(0);
-    expect(result.skipped).toEqual(['budget.xls']);
+    expect(result.skipped).toEqual(['budget.numbers']);
     // The caller names them once the rest has imported (#6991).
     expect(dispatchSpy).not.toHaveBeenCalled();
     dispatchSpy.mockRestore();
@@ -230,7 +230,7 @@ describe('useFileSelector book selection with a duplicate-download marker', () =
 describe('useFileSelector reports every file it skips', () => {
   test('keeps the supported file and still names the one it dropped', async () => {
     const dispatchSpy = vi.spyOn(eventDispatcher, 'dispatch').mockResolvedValue();
-    basenameMock.mockResolvedValueOnce('novel.epub').mockResolvedValueOnce('budget.xls');
+    basenameMock.mockResolvedValueOnce('novel.epub').mockResolvedValueOnce('budget.numbers');
     const { appService } = makeAppService('android', [
       'content://com.android.providers.downloads/document/1',
       'content://com.android.providers.downloads/document/2',
@@ -242,7 +242,7 @@ describe('useFileSelector reports every file it skips', () => {
     expect(result.files).toEqual([expect.objectContaining({ name: 'novel.epub' })]);
     // Only the rejected file is named, and the caller toasts it after the
     // import, whose own success toast would replace it (#6991).
-    expect(result.skipped).toEqual(['budget.xls']);
+    expect(result.skipped).toEqual(['budget.numbers']);
     expect(dispatchSpy).not.toHaveBeenCalled();
     dispatchSpy.mockRestore();
   });
