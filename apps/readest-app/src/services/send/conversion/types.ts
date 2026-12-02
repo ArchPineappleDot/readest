@@ -1,6 +1,7 @@
 /** MIME types that Send to Readest converts to EPUB before import. */
 export type ConvertibleMime =
   | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' // .docx
+  | 'application/msword' // .doc（Word 97–2003）
   | 'application/rtf'
   | 'text/rtf'
   | 'text/html'

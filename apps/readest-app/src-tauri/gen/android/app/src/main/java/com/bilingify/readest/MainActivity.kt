@@ -6,7 +6,6 @@ import android.view.ActionMode
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.webkit.WebView
-import android.net.Uri
 import android.util.Log
 import android.content.Intent
 import android.graphics.Color
@@ -375,25 +374,12 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
     }
 
     private fun handleIncomingIntent(intent: Intent) {
-        when (intent.action) {
-            Intent.ACTION_SEND -> {
-                if (intent.type != null) {
-                    // Browsers share article URLs as ACTION_SEND with
-                    // type "text/plain" and the URL in EXTRA_TEXT. File
-                    // shares (epub, pdf, etc.) put a content:// URI in
-                    // EXTRA_STREAM. Try text first; on a miss fall back
-                    // to the file path so the existing behaviour is
-                    // preserved.
-                    if (!handleSharedText(intent)) {
-                        handleSingleFile(intent)
-                    }
-                }
-            }
-            Intent.ACTION_SEND_MULTIPLE -> {
-                if (intent.type != null) {
-                    handleMultipleFiles(intent)
-                }
-            }
+        // Browsers share article URLs as ACTION_SEND with type "text/plain"
+        // and the URL in EXTRA_TEXT. 文件分享（EXTRA_STREAM）由
+        // NativeBridgePlugin.handleIntent 处理：它会先把微信等应用的临时 URI
+        // 拷进缓存。这里再发一次原始 URI 会导致同一文件被导入两次。
+        if (intent.action == Intent.ACTION_SEND && intent.type != null) {
+            handleSharedText(intent)
         }
     }
 
@@ -419,29 +405,5 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
         }
         NativeBridgePlugin.getInstance()?.triggerEvent("shared-intent", payload)
         return true
-    }
-
-    private fun handleSingleFile(intent: Intent) {
-        val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-        uri?.let { fileUri ->
-            val payload = JSObject().apply {
-                var urls = JSArray()
-                urls.put(fileUri.toString())
-                put("urls", urls)
-            }
-            NativeBridgePlugin.getInstance()?.triggerEvent("shared-intent", payload)
-        }
-    }
-
-    private fun handleMultipleFiles(intent: Intent) {
-        val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-        uris?.let { fileUris ->
-            val payload = JSObject().apply {
-                var urls = JSArray()
-                fileUris.forEach { urls.put(it.toString()) }
-                put("urls", urls)
-            }
-            NativeBridgePlugin.getInstance()?.triggerEvent("shared-intent", payload)
-        }
     }
 }

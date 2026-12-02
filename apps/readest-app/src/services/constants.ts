@@ -82,6 +82,7 @@ export const SUPPORTED_BOOK_EXTS = [
   // imports the result. Listed here so every picker / drag-drop / folder-walk
   // entry point lets them through to that conversion.
   'docx',
+  'doc',
   'rtf',
 ];
 export const BOOK_ACCEPT_FORMATS = SUPPORTED_BOOK_EXTS.map((ext) => `.${ext}`).join(', ');

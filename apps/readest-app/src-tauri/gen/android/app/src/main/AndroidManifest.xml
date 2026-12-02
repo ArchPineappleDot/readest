@@ -104,6 +104,14 @@
                 <data android:mimeType="application/x-cbz" />
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="text/markdown" />
+                <data android:mimeType="text/x-markdown" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/rtf" />
+                <data android:mimeType="text/rtf" />
+                <!-- 微信等应用对认不出的扩展名（如 .md）常给 octet-stream；
+                     NativeBridgePlugin 拷贝时会按文件头补上真实格式。 -->
+                <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/x-font-ttf"/>
                 <data android:mimeType="application/x-font-otf"/>
             </intent-filter>
@@ -139,6 +147,14 @@
                 <data android:pathSuffix=".txt" />
                 <data android:pathPattern=".*\\.md" />
                 <data android:pathSuffix=".md" />
+                <data android:pathPattern=".*\\.markdown" />
+                <data android:pathSuffix=".markdown" />
+                <data android:pathPattern=".*\\.docx" />
+                <data android:pathSuffix=".docx" />
+                <data android:pathPattern=".*\\.doc" />
+                <data android:pathSuffix=".doc" />
+                <data android:pathPattern=".*\\.rtf" />
+                <data android:pathSuffix=".rtf" />
                 <data android:pathPattern=".*\\.rbooks" />
                 <data android:pathSuffix=".rbooks" />
             </intent-filter>

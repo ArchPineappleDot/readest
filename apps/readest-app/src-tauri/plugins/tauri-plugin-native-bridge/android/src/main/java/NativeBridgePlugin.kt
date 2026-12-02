@@ -522,7 +522,7 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
                 // library splash with nothing happening.
                 val uri = intent.data ?: return
                 tryTakePersistableReadPermission(uri)
-                emitSharedIntent("VIEW", listOf(uri))
+                dispatchIncomingFiles("VIEW", listOf(uri), intent.type)
             }
 
             Intent.ACTION_SEND -> {
@@ -532,15 +532,46 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
                 // captures at all.
                 val uri = getExtraStream(intent) ?: return
                 tryTakePersistableReadPermission(uri)
-                emitSharedIntent("SEND", listOf(uri))
+                dispatchIncomingFiles("SEND", listOf(uri), intent.type)
             }
 
             Intent.ACTION_SEND_MULTIPLE -> {
                 val uris = getExtraStreamList(intent)
                 if (uris.isEmpty()) return
                 uris.forEach { tryTakePersistableReadPermission(it) }
-                emitSharedIntent("SEND", uris)
+                // 多个文件时 intent.type 往往是 */* 之类的公共类型，不能拿来猜单个文件。
+                dispatchIncomingFiles("SEND", uris, null)
             }
+        }
+    }
+
+    /**
+     * 微信等应用私有 provider 的 URI 授权是临时的，DISPLAY_NAME 也不一定带扩展名：
+     * 先在 IO 线程拷进缓存并补全扩展名，再把本地路径交给前端。拷贝失败时仍把原
+     * URI 交出去，让前端走原来的读取路径并在失败时给出提示。
+     */
+    private fun dispatchIncomingFiles(action: String, uris: List<Uri>, mimeType: String?) {
+        if (uris.none { IncomingFiles.needsStaging(it.scheme, it.authority) }) {
+            emitSharedIntent(action, uris.map { it.toString() })
+            return
+        }
+        val context = activity.applicationContext
+        pluginScope.launch {
+            val paths = withContext(Dispatchers.IO) {
+                uris.map { uri ->
+                    if (!IncomingFiles.needsStaging(uri.scheme, uri.authority)) {
+                        uri.toString()
+                    } else {
+                        try {
+                            IncomingFiles.stage(context, uri, mimeType).absolutePath
+                        } catch (e: Exception) {
+                            Log.w("NativeBridgePlugin", "Staging $uri failed: ${e.message}")
+                            uri.toString()
+                        }
+                    }
+                }
+            }
+            emitSharedIntent(action, paths)
         }
     }
 
@@ -595,11 +626,11 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
     private val pendingEvents: MutableMap<String, MutableList<JSObject>> = mutableMapOf()
     private val pendingEventsLock = Any()
 
-    private fun emitSharedIntent(action: String, uris: List<Uri>) {
+    private fun emitSharedIntent(action: String, urls: List<String>) {
         val payload = JSObject().apply {
             put("action", action)
             val arr = JSArray()
-            uris.forEach { arr.put(it.toString()) }
+            urls.forEach { arr.put(it) }
             put("urls", arr)
         }
         emitOrQueue("shared-intent", payload)

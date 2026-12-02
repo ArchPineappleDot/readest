@@ -19,6 +19,7 @@ import type { ConvertibleMime, ConvertedBook, EpubChapter, EpubImage, TocEntry }
 /** Discriminated input — the caller resolves the kind from the MIME type. */
 export type ConvertInput =
   | { kind: 'docx'; bytes: ArrayBuffer; fileName?: string }
+  | { kind: 'doc'; bytes: ArrayBuffer; fileName?: string }
   | { kind: 'rtf'; bytes: ArrayBuffer; fileName?: string }
   | { kind: 'html'; bytes: ArrayBuffer; fileName?: string }
   | { kind: 'txt'; file: File }
@@ -30,6 +31,7 @@ export type ConvertInput =
 
 const MIME_TO_KIND: Record<ConvertibleMime, ConvertInput['kind']> = {
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/msword': 'doc',
   'application/rtf': 'rtf',
   'text/rtf': 'rtf',
   'text/html': 'html',
@@ -625,6 +627,19 @@ export async function convertToEpub(input: ConvertInput): Promise<ConvertedBook>
         throw new ConversionError(`Could not parse .docx: ${String(err)}`, 'parse_failed');
       }
       // Local files have no URL — hash their content for the identifier.
+      return htmlToBook(html, baseName(input.fileName, 'Document'), '', html);
+    }
+    case 'doc': {
+      if (input.bytes.byteLength === 0) {
+        throw new ConversionError('Empty .doc file', 'empty_input');
+      }
+      let html: string;
+      try {
+        const { docToHtml } = await import('@/utils/doc');
+        html = docToHtml(input.bytes);
+      } catch (err) {
+        throw new ConversionError(`Could not parse .doc: ${String(err)}`, 'parse_failed');
+      }
       return htmlToBook(html, baseName(input.fileName, 'Document'), '', html);
     }
     case 'html': {

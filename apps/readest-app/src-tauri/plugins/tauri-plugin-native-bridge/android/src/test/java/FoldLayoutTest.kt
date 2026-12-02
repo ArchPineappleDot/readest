@@ -85,7 +85,9 @@ class FoldLayoutTest {
             density,
         )
         assertEquals("open", fold.status)
-        assertEquals(1088 / 2.66, fold.region!!.x, 0.01)
-        assertTrue(fold.region.height > fold.region.width)
+        // region 来自另一个模块，不能智能转型，先取成局部变量。
+        val region = fold.region!!
+        assertEquals(1088 / 2.66, region.x, 0.01)
+        assertTrue(region.height > region.width)
     }
 }

@@ -7,7 +7,13 @@ import { isTauriAppPlatform } from '@/services/environment';
 import { navigateToLibrary, navigateToReader, showLibraryWindow } from '@/utils/nav';
 import { eventDispatcher } from '@/utils/event';
 import { partialMD5 } from '@/utils/md5';
+import { listFormater } from '@/utils/book';
 import { decodeFileUrlPath, shouldOpenTransient } from '@/helpers/openWith';
+import { resolveTauriFileName } from '@/hooks/useFileSelector';
+import { useTranslation } from '@/hooks/useTranslation';
+
+// 这些文档要先转换成 EPUB 存进书库，无法“临时打开”。
+const CONVERTED_DOCUMENT_RE = /\.(docx|doc|rtf)$/i;
 
 /**
  * Handle "Open with Readest" file imports. Consumes the `app-incoming-url`
@@ -45,11 +51,27 @@ import { decodeFileUrlPath, shouldOpenTransient } from '@/helpers/openWith';
  */
 export function useOpenWithBooks() {
   const router = useRouter();
+  const _ = useTranslation();
   const { appService } = useEnv();
   const setCheckOpenWithBooks = useLibraryStore((s) => s.setCheckOpenWithBooks);
 
   useEffect(() => {
     if (!isTauriAppPlatform() || !appService) return;
+
+    const resolveName = (file: string) =>
+      resolveTauriFileName(file, appService).catch(() => file.split('/').pop() || file);
+
+    const reportFailure = async (file: string, error: unknown) => {
+      const filename = await resolveName(file);
+      eventDispatcher.dispatch('toast', {
+        message:
+          _('Failed to import book(s): {{filenames}}', {
+            filenames: listFormater(false).format([filename]),
+          }) + `\n${error instanceof Error ? error.message : String(error)}`,
+        timeout: 6000,
+        type: 'error',
+      });
+    };
 
     const isFirstWindow = async () => {
       const allWindows = await getAllWindows();
@@ -138,6 +160,7 @@ export function useOpenWithBooks() {
           }
         } catch (e) {
           console.warn('Failed to open file transiently:', file, e);
+          await reportFailure(file, e);
         }
       }
 
@@ -176,8 +199,12 @@ export function useOpenWithBooks() {
       // ingest path below so the file is copied into the managed library
       // and synced (the default on mobile).
       if (shouldOpenTransient(action, settings.autoImportBooksOnOpen)) {
-        await openTransient(filePaths);
-        return;
+        const names = await Promise.all(filePaths.map(resolveName));
+        if (!names.some((name) => CONVERTED_DOCUMENT_RE.test(name))) {
+          await openTransient(filePaths);
+          return;
+        }
+        // Word/RTF 只能转换后导入，改走下面的导入流程。
       }
 
       if (appService?.hasWindow && settings.openBookInNewWindow) {

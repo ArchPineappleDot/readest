@@ -655,6 +655,18 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           }
         } catch (error) {
           console.log('Failed to import book:', file, error);
+          // 从别的应用“打开方式”进来的文件，失败时必须让用户看到原因。
+          const filename = await resolveTauriFileName(file, appService).catch(() =>
+            getFilename(file),
+          );
+          eventDispatcher.dispatch('toast', {
+            message:
+              _('Failed to import book(s): {{filenames}}', {
+                filenames: listFormater(false).format([filename]),
+              }) + `\n${error instanceof Error ? error.message : String(error)}`,
+            timeout: 6000,
+            type: 'error',
+          });
         }
       }
       setLibrary(libraryBooks);
