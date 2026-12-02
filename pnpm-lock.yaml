@@ -318,6 +318,9 @@ importers:
       fzf:
         specifier: ^0.5.2
         version: 0.5.2
+      gemoji:
+        specifier: ^8.1.0
+        version: 8.1.0
       google-auth-library:
         specifier: ^10.5.0
         version: 10.6.2
@@ -372,6 +375,9 @@ importers:
       marked-katex-extension:
         specifier: ^5.1.13
         version: 5.1.13(katex@0.18.11)(marked@15.0.12)
+      mermaid:
+        specifier: ^11.16.1
+        version: 11.16.1
       music-metadata:
         specifier: 12.1.0
         version: 12.1.0
@@ -5674,6 +5680,9 @@ packages:
     resolution: {integrity: sha512-ZRXLa4ZaYTTgUO4Eefw+RsQCleugU2QLb1ME7qTYxxuRj51yAhfnXaItXNs5/vUzfIaDHuZ+YnSF005hfp07nQ==}
     engines: {node: '>=20.0.0'}
     hasBin: true
+
+  gemoji@8.1.0:
+    resolution: {integrity: sha512-HA4Gx59dw2+tn+UAa7XEV4ufUKI4fH1KgcbenVA9YKSj1QJTT0xh5Mwv5HMFNN3l2OtUe3ZIfuRwSyZS5pLIWw==}
 
   gensync@1.0.0-beta.2:
     resolution: {integrity: sha512-3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg==}
@@ -14311,6 +14320,8 @@ snapshots:
       modern-tar: 0.7.6
     transitivePeerDependencies:
       - supports-color
+
+  gemoji@8.1.0: {}
 
   gensync@1.0.0-beta.2: {}
 

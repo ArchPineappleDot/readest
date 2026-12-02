@@ -678,7 +678,11 @@ export class DocumentLoader {
           book = await makeFB2(blob);
           format = 'FBZ';
         } else {
-          const { EPUB } = await import('foliate-js/epub.js');
+          const { EPUB, setMarkdownRenderer } = await import('foliate-js/epub.js');
+          // 渲染器只在书里真的有 Markdown 章节时才加载
+          setMarkdownRenderer(async (text: string) =>
+            (await import('@/utils/md')).renderMarkdownXhtml(text),
+          );
           book = Object.assign(await new EPUB(loader).init(), {
             getMediaSource: loader.getMediaSource,
           });

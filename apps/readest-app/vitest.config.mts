@@ -63,6 +63,9 @@ export default defineConfig({
         ssr: { enabled: true, include: prebundled },
       },
     },
+    // katex/contrib/mhchem registers \ce into the katex it imports; left
+    // external, the two resolve to different instances and \ce stays undefined.
+    server: { deps: { inline: ['katex'] } },
     setupFiles: ['./vitest.setup.ts'],
     exclude: [
       '**/node_modules/**',

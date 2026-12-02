@@ -70,10 +70,71 @@ const MATHML_ATTR = [
   'mathsize',
 ];
 
-export function sanitizeHtml(html: string, { mathMl = false } = {}): string {
+// Markdown 作者手写的内联 HTML（Typora 能渲染的那些）：折叠块、按键、
+// 居中/字体颜色、音视频等。表格对齐 `align` 和有序列表起始号 `start`
+// 也是 marked 自己输出的属性。
+const MARKDOWN_TAGS = [
+  'mark',
+  'kbd',
+  'samp',
+  'var',
+  'details',
+  'summary',
+  'small',
+  'big',
+  'abbr',
+  'cite',
+  'q',
+  'dfn',
+  'time',
+  'div',
+  'center',
+  'font',
+  'strike',
+  'tt',
+  'ruby',
+  'rt',
+  'rp',
+  'bdi',
+  'bdo',
+  'wbr',
+  'caption',
+  'colgroup',
+  'col',
+  'tfoot',
+  'video',
+  'audio',
+  'source',
+];
+const MARKDOWN_ATTR = [
+  'align',
+  'valign',
+  'start',
+  'reversed',
+  'type',
+  'style',
+  'width',
+  'height',
+  'color',
+  'size',
+  'face',
+  'open',
+  'controls',
+  'loop',
+  'muted',
+  'poster',
+  'preload',
+  'dir',
+  'lang',
+  'datetime',
+  'span',
+];
+
+export function sanitizeHtml(html: string, { mathMl = false, markdown = false } = {}): string {
   return DOMPurify.sanitize(html, {
     ALLOWED_TAGS: [
       ...(mathMl ? MATHML_TAGS : []),
+      ...(markdown ? MARKDOWN_TAGS : []),
       'h1',
       'h2',
       'h3',
@@ -132,6 +193,7 @@ export function sanitizeHtml(html: string, { mathMl = false } = {}): string {
       'id',
       'class',
       ...(mathMl ? MATHML_ATTR : []),
+      ...(markdown ? MARKDOWN_ATTR : []),
     ],
     // Drop anything that would load or run remote code.
     FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input'],

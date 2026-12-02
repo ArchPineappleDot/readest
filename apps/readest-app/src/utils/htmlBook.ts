@@ -29,10 +29,10 @@ sup a, .footnote-backref { text-decoration: none; }
 .footnote-backref { margin-inline-start: 0.4em; }
 `;
 
-const wrapXhtml = (inner: string, dir: 'ltr' | 'rtl'): string =>
+export const wrapXhtml = (inner: string, dir: 'ltr' | 'rtl', extraStyle = ''): string =>
   '<?xml version="1.0" encoding="utf-8"?>\n' +
   `<html xmlns="${XHTML_NS}"${dir === 'rtl' ? ' dir="rtl"' : ''}><head><meta charset="utf-8"/>` +
-  `<style>${SECTION_STYLE}</style></head><body>${inner}</body></html>`;
+  `<style>${SECTION_STYLE}${extraStyle}</style></head><body>${inner}</body></html>`;
 
 const slugify = (text: string): string =>
   text
@@ -64,12 +64,14 @@ type HtmlSection = SectionItem & {
  * @param coverBlob an explicit cover, or null for the generated one
  * @param dir the document's reading direction; drives page progression and
  *   is stamped on every section so the text lays out that way too
+ * @param extraStyle CSS appended to every section's default stylesheet
  */
 export function buildHtmlBook(
   safeHtml: string,
   metadata: BookMetadata,
   coverBlob: Blob | null,
   dir: 'ltr' | 'rtl' = 'ltr',
+  extraStyle = '',
 ): BookDoc {
   const docBody = new DOMParser().parseFromString(safeHtml, 'text/html').body;
   // A file that declares no language is read in the language of its text, so
@@ -149,7 +151,7 @@ export function buildHtmlBook(
         if (child.id) idMap.set(child.id, index);
       }
     }
-    return wrapXhtml(nodes.map((n) => serializer.serializeToString(n)).join(''), dir);
+    return wrapXhtml(nodes.map((n) => serializer.serializeToString(n)).join(''), dir, extraStyle);
   });
 
   // Build a nested heading outline as the TOC, each entry linking to its
