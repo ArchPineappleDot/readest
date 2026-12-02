@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useThemeStore } from '@/store/themeStore';
 import { ViewSettings } from '@/types/book';
+import type { DuoFoldState } from '@/utils/bridge';
 import { DuoPose, getDuoPose, getHingePose, getRendererLayout, RendererLayout } from '@/utils/duo';
 import { getReadingScreenInsets, getRecordedScreenInsets } from '@/utils/insets';
 
 /** iPhone Duo 按窗口尺寸；安卓折叠屏按折痕方向。两者都没有时为 off。 */
-const readPose = (): DuoPose => {
-  const { isIPhoneDuo, duoFold } = useThemeStore.getState();
+const readPose = (isIPhoneDuo: boolean, duoFold: DuoFoldState | null | undefined): DuoPose => {
   if (isIPhoneDuo) return getDuoPose(true, window.innerWidth, window.innerHeight);
   return getHingePose(duoFold, window.innerWidth, window.innerHeight);
 };
@@ -38,8 +38,8 @@ const readPageWidth = () => {
  * imperative callers. Off the Duo it is the reader's own settings.
  */
 export const getCurrentRendererLayout = (viewSettings: ViewSettings): RendererLayout => {
-  const { duoFold } = useThemeStore.getState();
-  return getRendererLayout(viewSettings, readPose(), readPageWidth(), duoFold);
+  const { isIPhoneDuo, duoFold } = useThemeStore.getState();
+  return getRendererLayout(viewSettings, readPose(isIPhoneDuo, duoFold), readPageWidth(), duoFold);
 };
 
 /**
@@ -49,12 +49,12 @@ export const getCurrentRendererLayout = (viewSettings: ViewSettings): RendererLa
 export const useDuoPose = (): DuoPose => {
   const isIPhoneDuo = useThemeStore((s) => s.isIPhoneDuo);
   const duoFold = useThemeStore((s) => s.duoFold);
-  const [pose, setPose] = useState<DuoPose>(() => readPose());
+  const [pose, setPose] = useState<DuoPose>(() => readPose(isIPhoneDuo, duoFold));
 
   useEffect(() => {
-    setPose(readPose());
+    setPose(readPose(isIPhoneDuo, duoFold));
     if (!isIPhoneDuo && !duoFold?.region) return;
-    const handleResize = () => setPose(readPose());
+    const handleResize = () => setPose(readPose(isIPhoneDuo, duoFold));
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, [isIPhoneDuo, duoFold]);
