@@ -21,6 +21,22 @@ const MIME = {
     CSS: 'text/css',
     SVG: 'image/svg+xml',
     JS: /\/(x-)?(javascript|ecmascript)/,
+    MARKDOWN: ['text/markdown', 'text/x-markdown'],
+}
+
+// 显式声明为 XHTML/HTML/SVG 的条目即使文件名以 .md 结尾也按原类型处理
+const isMarkdownItem = item => {
+    if (!item) return false
+    if (MIME.MARKDOWN.includes(item.mediaType)) return true
+    if ([MIME.XHTML, MIME.HTML, MIME.SVG].includes(item.mediaType)) return false
+    return /\.(?:md|markdown)$/i.test(item.href ?? '')
+}
+
+// 由宿主应用注入，foliate-js 不内置 Markdown 解析器。
+// 签名：(markdown: string, href: string) => string | Promise<string>，返回完整的 XHTML 文档。
+let markdownRenderer = null
+export const setMarkdownRenderer = fn => {
+    markdownRenderer = typeof fn === 'function' ? fn : null
 }
 
 // a document declared XHTML that the XML parser could not parse
@@ -856,7 +872,7 @@ class Resources {
         const $$itemref = $$($spine, 'itemref')
 
         this.manifest = $$($manifest, 'item')
-            .map(getAttributes('href', 'id', 'media-type', 'properties', 'media-overlay'))
+            .map(getAttributes('href', 'id', 'media-type', 'properties', 'media-overlay', 'fallback'))
             .map(item => {
                 item.href = resolveHref(item.href)
                 item.properties = item.properties?.split(/\s/)
@@ -939,6 +955,8 @@ class Loader {
     // resources whose cached copy is the untransformed one made to break an
     // import loop (a stylesheet that imports itself), not the real resource
     #loopCopies = new Set()
+    // 每个 Markdown 条目只渲染一次；loadText 和 createDocument 共用同一份 XHTML
+    #markdownCache = new Map()
     eventTarget = new EventTarget()
     constructor({ loadText, loadBlob, resources, entries }) {
         this.loadText = loadText
@@ -1021,10 +1039,40 @@ class Loader {
             this.#children.delete(href)
         } else this.#refCount.set(href, count)
     }
+    // 没有 Markdown 渲染器时，沿 manifest 的 fallback 链找到可以直接显示的条目
+    resolveContentItem(item) {
+        const seen = new Set()
+        let current = item
+        while (current && !markdownRenderer && isMarkdownItem(current) && current.fallback) {
+            if (seen.has(current.id)) break
+            seen.add(current.id)
+            const next = this.manifest.find(candidate => candidate.id === current.fallback)
+            if (!next) break
+            current = next
+        }
+        return current
+    }
+    renderMarkdown(item) {
+        const cached = this.#markdownCache.get(item.href)
+        if (cached) return cached
+        const rendered = Promise.resolve(this.loadText(item.href)).then(str =>
+            str == null ? str : markdownRenderer(str, item.href))
+        this.#markdownCache.set(item.href, rendered)
+        rendered.catch(() => this.#markdownCache.delete(item.href))
+        return rendered
+    }
+    // section.loadText 必须和 createDocument 解析的是同一份标记
+    loadSectionText(item) {
+        const content = this.resolveContentItem(item)
+        if (markdownRenderer && isMarkdownItem(content)) return this.renderMarkdown(content)
+        return this.loadText(content.href)
+    }
     // load manifest item, recursively loading all resources as needed
     async loadItem(item, parents = []) {
+        item = this.resolveContentItem(item)
         if (!item) return null
         const { href, mediaType } = item
+        const isMarkdown = !!markdownRenderer && isMarkdownItem(item)
 
         const isScript = MIME.JS.test(item.mediaType)
         const detail = { type: mediaType, href, isScript, allow: true}
@@ -1038,7 +1086,8 @@ class Loader {
         if (this.#cache.has(href)) return this.ref(href, parent)
 
         const shouldReplace =
-            (isScript || [MIME.XHTML, MIME.HTML, MIME.CSS, MIME.SVG].includes(mediaType))
+            (isScript || isMarkdown
+                || [MIME.XHTML, MIME.HTML, MIME.CSS, MIME.SVG].includes(mediaType))
             // prevent circular references
             && parents.every(p => p !== href)
         if (shouldReplace) return this.loadReplaced(item, parents)
@@ -1111,11 +1160,14 @@ class Loader {
         return this.loadItem(item, parents.concat(base))
     }
     async loadReplaced(item, parents = []) {
-        const { href, mediaType } = item
+        const { href } = item
+        // Markdown 渲染成 XHTML 后走同一套资源替换；条目本身的 mediaType 保持不变
+        const isMarkdown = !!markdownRenderer && isMarkdownItem(item)
+        const mediaType = isMarkdown ? MIME.XHTML : item.mediaType
         const parent = parents.at(-1)
         let str = ''
         try {
-            str = await this.loadText(href)
+            str = isMarkdown ? await this.renderMarkdown(item) : await this.loadText(href)
         } catch (e) {
             return this.createURL(href, Promise.reject(e), mediaType, parent)
         }
@@ -1134,11 +1186,12 @@ class Loader {
         if ([MIME.XHTML, MIME.HTML, MIME.SVG].includes(mediaType)) {
             const parsed = parseContentDocument(new DOMParser(), str, mediaType)
             const doc = parsed.doc
+            const docType = parsed.mediaType
             // it's now HTML if it wasn't valid XHTML even after repair
-            item.mediaType = parsed.mediaType
+            if (!isMarkdown) item.mediaType = docType
             // replace hrefs in XML processing instructions
             // this is mainly for SVGs that use xml-stylesheet
-            if ([MIME.XHTML, MIME.SVG].includes(item.mediaType)) {
+            if ([MIME.XHTML, MIME.SVG].includes(docType)) {
                 let child = doc.firstChild
                 while (child instanceof ProcessingInstruction) {
                     if (child.data) {
@@ -1189,7 +1242,7 @@ class Loader {
                     await this.replaceCSS(el.getAttribute('style'), href, parents)))
             // TODO: replace inline scripts? probably not worth the trouble
             const result = new XMLSerializer().serializeToString(doc)
-            return this.createURL(href, result, item.mediaType, parent)
+            return this.createURL(href, result, docType, parent)
         }
 
         const result = mediaType === MIME.CSS
@@ -1230,10 +1283,11 @@ class Loader {
                 parents.concat(href)))
     }
     unloadItem(item) {
-        this.unref(item?.href)
+        this.unref(this.resolveContentItem(item)?.href)
     }
     destroy() {
         for (const url of this.#cache.values()) URL.revokeObjectURL(url)
+        this.#markdownCache.clear()
     }
 }
 
@@ -1350,7 +1404,7 @@ ${doc.querySelector('parsererror').innerText}`)
                 id: item.href,
                 load: () => this.#loader.loadItem(item),
                 unload: () => this.#loader.unloadItem(item),
-                loadText: () => this.#loader.loadText(item.href),
+                loadText: () => this.#loader.loadSectionText(item),
                 loadContent: () => this.#loader.loadItemXHTMLContent(item),
                 // Load a resource a script references after the section was
                 // rendered (a <video src> built on click); `loadReplaced` only
@@ -1423,9 +1477,14 @@ ${doc.querySelector('parsererror').innerText}`)
         return this
     }
     async loadDocument(item) {
+        const content = this.#loader.resolveContentItem(item)
+        if (markdownRenderer && isMarkdownItem(content)) {
+            const str = await this.#loader.renderMarkdown(content) ?? ''
+            return parseContentDocument(this.parser, str, MIME.XHTML).doc
+        }
         // a spine item missing from the archive loads as an empty document
-        const str = await this.loadText(item.href) ?? ''
-        return parseContentDocument(this.parser, str, item.mediaType).doc
+        const str = await this.loadText(content.href) ?? ''
+        return parseContentDocument(this.parser, str, content.mediaType).doc
     }
     getMediaOverlay() {
         return new MediaOverlay(this, this.#loadXML.bind(this))
