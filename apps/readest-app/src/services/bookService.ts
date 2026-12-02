@@ -37,7 +37,11 @@ import { tryNativeParseEpub } from '@/utils/tauriEpubBridge';
 import { tryNativeParseMobi } from '@/utils/tauriMobiBridge';
 import { tryNativeParsePdf } from '@/utils/tauriPdfBridge';
 import { isPseStreamFileName, openPseStreamBook, parsePseStreamFileName } from './opds/pseStream';
-import { DEFAULT_BOOK_SEARCH_CONFIG, DEFAULT_FIXED_LAYOUT_VIEW_SETTINGS } from './constants';
+import {
+  DEFAULT_BOOK_SEARCH_CONFIG,
+  DEFAULT_FIXED_LAYOUT_VIEW_SETTINGS,
+  MAX_JS_FILE_COPY_BYTES,
+} from './constants';
 import { isContentURI, isValidURL, makeSafeFilename } from '@/utils/misc';
 import { deserializeConfig, serializeConfig, serializeRawConfig } from '@/utils/serializer';
 import { ClosableFile } from '@/utils/file';
@@ -922,18 +926,19 @@ export async function importBook(
         // the source path into Books.
         await fs.writeFile(bookFilename, 'Books', fileobj);
       } else if (typeof file === 'string' && isContentURI(file)) {
-        // openFile has already materialized opaque providers into a seekable
-        // NativeFile. Reuse that path instead of streaming the provider URI a
-        // second time into Books.
+        // 普通 content:// 在 openFile 里已经落到缓存文件；externalstorage 的
+        // NativeFile 路径仍是 content://。writeFile 对这两种都做原生拷贝，
+        // 不会把书读进 WebView。
         await fs.writeFile(bookFilename, 'Books', fileobj);
       } else if (typeof file === 'string' && !isValidURL(file)) {
         try {
-          // try to copy the file directly first in case of large files to avoid memory issues
-          // on desktop when reading recursively from selected directory the direct copy will fail
-          // due to permission issues, then fallback to read and write files
+          // 大文件优先原生拷贝。桌面递归选目录时可能因权限失败，再走分块写入。
           await fs.copyFile(file, 'None', bookFilename, 'Books');
-        } catch {
-          await fs.writeFile(bookFilename, 'Books', await fileobj.arrayBuffer());
+        } catch (error) {
+          // 不要 arrayBuffer()：1GB 的书会在 WebView 里分配失败。
+          // 小文件由 writeFile 分块写入；过大则把原生拷贝的错误抛出去。
+          if (fileobj.size < 0 || fileobj.size > MAX_JS_FILE_COPY_BYTES) throw error;
+          await fs.writeFile(bookFilename, 'Books', fileobj);
         }
       } else {
         await fs.writeFile(bookFilename, 'Books', fileobj);

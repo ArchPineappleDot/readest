@@ -50,6 +50,9 @@ import { DEFAULT_ANNOTATION_TOOLBAR_ITEMS } from '@/utils/annotationToolbar';
 import { DEFAULT_PARAGRAPH_GAP_SEC, DEFAULT_SENTENCE_GAP_SEC } from './tts/gap';
 
 export const DATA_SUBDIR = 'Readest';
+// 超过这个大小就不再经 WebView 拷贝。Android 上每块约 1MB 会被 JSON 放大几十倍，
+// 1GB 的书会在渲染进程里分配失败。
+export const MAX_JS_FILE_COPY_BYTES = 64 * 1024 * 1024;
 export const LOCAL_BOOKS_SUBDIR = `${DATA_SUBDIR}/Books`;
 export const CLOUD_BOOKS_SUBDIR = `${DATA_SUBDIR}/Books`;
 export const CLOUD_REPLICAS_SUBDIR = `${DATA_SUBDIR}/Replicas`;

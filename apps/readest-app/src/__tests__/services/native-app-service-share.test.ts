@@ -9,6 +9,7 @@ const openDialogMock = vi.fn().mockResolvedValue(null);
 const saveDialogMock = vi.fn().mockResolvedValue('/tmp/exported.md');
 const shareFileMock = vi.fn().mockResolvedValue(undefined);
 const copyURIToPathMock = vi.fn().mockResolvedValue({ success: true });
+const pluginCopyFileMock = vi.fn().mockResolvedValue(undefined);
 const removeMock = vi.fn().mockResolvedValue(undefined);
 const basenameMock = vi.fn((p: string) => Promise.resolve(p.split('/').pop() ?? p));
 
@@ -25,7 +26,7 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
   writeFile: (...args: unknown[]) => writeFileMock(...args),
   readDir: vi.fn().mockResolvedValue([]),
   remove: (...args: unknown[]) => removeMock(...args),
-  copyFile: vi.fn().mockResolvedValue(undefined),
+  copyFile: (...args: unknown[]) => pluginCopyFileMock(...args),
   stat: vi.fn().mockResolvedValue({ size: 0 }),
   BaseDirectory: {},
 }));
@@ -63,13 +64,27 @@ vi.mock('@/utils/bridge', () => ({
 
 vi.mock('@/utils/file', () => ({
   NativeFile: class {
+    size = 0;
+    baseDir: number | null = null;
+
     constructor(
       public path: string,
       public name: string,
-    ) {}
+      baseDir: number | null = null,
+    ) {
+      this.baseDir = baseDir;
+    }
 
     async open() {
       return this;
+    }
+
+    getNativeLocation() {
+      return { path: this.path, baseDir: this.baseDir };
+    }
+
+    stream() {
+      return new ReadableStream();
     }
   },
   RemoteFile: class {
@@ -109,6 +124,8 @@ describe('NativeAppService.saveFile share gating', () => {
     saveDialogMock.mockClear();
     shareFileMock.mockClear();
     copyURIToPathMock.mockClear();
+    pluginCopyFileMock.mockReset();
+    pluginCopyFileMock.mockResolvedValue(undefined);
     removeMock.mockClear();
   });
 
@@ -318,5 +335,49 @@ describe('NativeAppService.saveFile share gating', () => {
     expect(writeFileMock).not.toHaveBeenCalled();
     expect(writeTextFileMock).not.toHaveBeenCalled();
     expect(saveDialogMock).not.toHaveBeenCalled();
+  });
+
+  // 华为文件管理器给出的 content:// 不是磁盘路径。std::fs::copy 失败后如果再
+  // 经 IPC 分块读取，1GB 的书会在 WebView 里分配失败。
+  test('copies a content URI with ContentResolver instead of the WebView', async () => {
+    const service = await loadServiceWithOS('android');
+    const { NativeFile } = await import('@/utils/file');
+    const uri = 'content://com.android.externalstorage.documents/document/primary%3Abook.epub';
+    const file = new NativeFile(uri, 'book.epub');
+    Object.defineProperty(file, 'size', { value: 1024 * 1024 * 1024 });
+
+    await service['fs'].writeFile('hash/book.epub', 'Books', file);
+
+    expect(copyURIToPathMock).toHaveBeenCalledWith({
+      uri,
+      dst: '/tmp/app-data/Readest/Books/hash/book.epub',
+    });
+    expect(pluginCopyFileMock).not.toHaveBeenCalled();
+    expect(writeFileMock).not.toHaveBeenCalled();
+  });
+
+  test('does not stream a large file through the WebView when the native copy fails', async () => {
+    const service = await loadServiceWithOS('android');
+    const { NativeFile } = await import('@/utils/file');
+    pluginCopyFileMock.mockRejectedValueOnce(new Error('permission denied'));
+    const file = new NativeFile('/sdcard/Download/book.epub', 'book.epub');
+    Object.defineProperty(file, 'size', { value: 1024 * 1024 * 1024 });
+
+    await expect(service['fs'].writeFile('hash/book.epub', 'Books', file)).rejects.toThrow(
+      'permission denied',
+    );
+    expect(writeFileMock).not.toHaveBeenCalled();
+  });
+
+  test('still streams a small file when the native copy fails', async () => {
+    const service = await loadServiceWithOS('android');
+    const { NativeFile } = await import('@/utils/file');
+    pluginCopyFileMock.mockRejectedValueOnce(new Error('permission denied'));
+    const file = new NativeFile('/sdcard/Download/note.txt', 'note.txt');
+    Object.defineProperty(file, 'size', { value: 128 });
+
+    await service['fs'].writeFile('hash/note.txt', 'Books', file);
+
+    expect(writeFileMock).toHaveBeenCalledTimes(1);
   });
 });

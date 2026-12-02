@@ -68,6 +68,7 @@ import {
   LOCAL_DICTIONARIES_SUBDIR,
   LOCAL_FONTS_SUBDIR,
   LOCAL_IMAGES_SUBDIR,
+  MAX_JS_FILE_COPY_BYTES,
   SETTINGS_FILENAME,
 } from './constants';
 
@@ -321,8 +322,8 @@ export const nativeFileSystem: FileSystem = {
       const isIOSFileURI = isFileURI(path) && OS_TYPE === 'ios';
       const fname = isIOSFileURI ? getURLFilename(path) : safeDecodePath(await basename(path));
       if (path.includes('com.android.externalstorage')) {
-        // If the URI is from shared internal storage (like /storage/emulated/0),
-        // we can access it directly using the path — no need to copy.
+        // 本地存储的 content:// 可以用文件描述符按区间读取，不必先整份拷进缓存。
+        // 这个 URI 不是磁盘路径，写入时必须走 ContentResolver，不能 std::fs::copy。
         return await new NativeFile(fp, fname, baseDir ? baseDir : null).open();
       } else {
         // Otherwise, for content:// URIs (e.g. from MediaStore, Drive, or third-party apps),
@@ -415,8 +416,6 @@ export const nativeFileSystem: FileSystem = {
       : ((await readFile(fp, baseDir ? { baseDir } : undefined)).buffer as ArrayBuffer);
   },
   async writeFile(path: string, base: BaseDir, content: string | ArrayBuffer | File) {
-    // NOTE: this could be very slow for large files and might block the UI thread
-    // so do not use this for large files
     const { fp, baseDir } = this.resolvePath(path, base);
     // Skip the redundant `exists` IPC after the first write to this dir
     // in the current session — `useProgressAutoSave` writes to the same
@@ -428,32 +427,38 @@ export const nativeFileSystem: FileSystem = {
 
     if (typeof content === 'string') {
       return writeTextFile(fp, content, baseDir ? { baseDir } : undefined);
-    } else if (content instanceof File) {
-      // Fast path for NativeFile inputs (e.g. user-picked source on import):
-      // do a native filesystem copy at the Rust side rather than pumping
-      // ~1 MB chunks through the Tauri IPC bridge. On Android the stream
-      // path costs ~400 ms per IPC round-trip, which puts a 250 MB file
-      // at ~100 s; the native copy is bound by disk throughput instead.
+    }
+
+    // NativeFile 要在 File 之前处理。content:// 不是磁盘路径，std::fs::copy 会失败；
+    // 失败后的分块 IPC 在 Android 上会把字节 JSON 化，1GB 的书会把 WebView 撑爆。
+    if (content instanceof NativeFile) {
+      const src = content.getNativeLocation();
+      if (isContentURI(src.path)) {
+        await this.copyFile(src.path, 'None', path, base);
+        return;
+      }
       try {
-        if (content instanceof NativeFile) {
-          const src = content.getNativeLocation();
-          const opts: { fromPathBaseDir?: number; toPathBaseDir?: number } = {};
-          if (src.baseDir != null) opts.fromPathBaseDir = src.baseDir;
-          if (baseDir) opts.toPathBaseDir = baseDir;
-          return await copyFile(src.path, fp, Object.keys(opts).length > 0 ? opts : undefined);
-        }
+        const opts: { fromPathBaseDir?: number; toPathBaseDir?: number } = {};
+        if (src.baseDir != null) opts.fromPathBaseDir = src.baseDir;
+        if (baseDir) opts.toPathBaseDir = baseDir;
+        await copyFile(src.path, fp, Object.keys(opts).length > 0 ? opts : undefined);
+        return;
       } catch (error) {
+        // 小文件仍允许分块回退（桌面目录权限不足时）。大文件回退必崩，直接抛出。
+        if (content.size < 0 || content.size > MAX_JS_FILE_COPY_BYTES) throw error;
         console.warn('Native copy failed, falling back to stream copy:', error);
       }
+    }
+
+    if (content instanceof File) {
       const writeOptions = {
         write: true,
         create: true,
         baseDir: baseDir ? baseDir : undefined,
       } as WriteFileOptions;
       return await writeFile(fp, content.stream(), writeOptions);
-    } else {
-      return await writeFile(fp, new Uint8Array(content), baseDir ? { baseDir } : undefined);
     }
+    return await writeFile(fp, new Uint8Array(content), baseDir ? { baseDir } : undefined);
   },
   async removeFile(path: string, base: BaseDir) {
     const { fp, baseDir } = this.resolvePath(path, base);
